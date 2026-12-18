@@ -203,50 +203,10 @@ export async function runAmbientSfxGeneration(options: {
       status === 'timeout';
 
     if (!isTerminalStatus(job.status)) {
-      let pollTimer: ReturnType<typeof setInterval> | null = null;
-      let subscriptionClosed = false;
-      const closeSubscription = () => {
-        if (subscriptionClosed) return;
-        subscriptionClosed = true;
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
-        void cancelSubscription?.().catch(() => undefined);
-      };
-
       const subscription = await scope.client.ai.scenarioJobs.subscribe(
         job.jobId,
       );
       cancelSubscription = () => subscription.cancel();
-
-      // Poll scenarioJobs.get as a safety net for async cloud providers whose
-      // subscribe stream stalls after emitting `running`.
-      pollTimer = setInterval(() => {
-        if (
-          cancelled ||
-          subscriptionClosed ||
-          options.signal?.aborted ||
-          scope.signal.aborted
-        ) {
-          closeSubscription();
-          return;
-        }
-        void scope.client.ai.scenarioJobs
-          .get(job.jobId)
-          .then(res => {
-            if (!res?.job || subscriptionClosed) return;
-            job = res.job;
-            options.onProgress?.({
-              status: job.status,
-              progressPercent: job.progressPercent,
-            });
-            if (isTerminalStatus(job.status)) {
-              closeSubscription();
-            }
-          })
-          .catch(() => undefined);
-      }, 2000);
 
       try {
         for await (const event of subscription) {
@@ -270,10 +230,7 @@ export async function runAmbientSfxGeneration(options: {
           }
         }
       } finally {
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
+        void cancelSubscription?.().catch(() => undefined);
       }
     }
 
