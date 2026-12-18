@@ -319,15 +319,19 @@ describe('Optional Custom Ambient Layer (audio.sound_effect.generate)', () => {
   it('submits canonical sound-effect-generate job, fetches artifact bytes, and supports cancel', async () => {
     const spec = buildAmbientSfxSpec({
       prompt: 'Soft rain on cedar eaves',
-      durationSeconds: 12,
+      durationSeconds: 6,
     });
     expect(spec).toEqual({
       type: 'sound-effect-generate',
       prompt: 'Soft rain on cedar eaves',
-      durationSeconds: 12,
-      loop: true,
-      promptInfluence: 0.45,
+      durationSeconds: 6,
     });
+    expect(
+      buildAmbientSfxSpec({
+        prompt: 'Soft rain on cedar eaves',
+        durationSeconds: 12,
+      }).durationSeconds,
+    ).toBe(10);
 
     const audioBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
     const submit = vi.fn(async () => ({
@@ -382,15 +386,14 @@ describe('Optional Custom Ambient Layer (audio.sound_effect.generate)', () => {
     const progressUpdates: number[] = [];
     const result = await runAmbientSfxGeneration({
       prompt: 'Soft rain on cedar eaves',
-      durationSeconds: 12,
+      durationSeconds: 6,
       onProgress: p => progressUpdates.push(p.progressPercent),
     });
 
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'sound-effect-generate',
-        loop: true,
-        durationSeconds: 12,
+        durationSeconds: 6,
       }),
       expect.objectContaining({
         selection: { slotId: 'sfx' },

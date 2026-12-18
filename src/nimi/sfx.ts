@@ -57,22 +57,30 @@ export function buildAmbientSfxSpec(input: {
   readonly promptInfluence?: number;
 }): SoundEffectGenerateSpec {
   const durationSeconds = Math.min(
-    22,
-    Math.max(4, Math.round(input.durationSeconds ?? 10)),
+    10,
+    Math.max(2, Math.round(input.durationSeconds ?? 6)),
   );
-  const promptInfluence =
-    typeof input.promptInfluence === 'number' &&
-    Number.isFinite(input.promptInfluence)
-      ? Math.min(1, Math.max(0, input.promptInfluence))
-      : 0.45;
-
-  return {
+  const spec: {
+    type: 'sound-effect-generate';
+    prompt: string;
+    durationSeconds: number;
+    loop?: boolean;
+    promptInfluence?: number;
+  } = {
     type: 'sound-effect-generate',
     prompt: input.prompt.trim(),
     durationSeconds,
-    loop: input.loop ?? true,
-    promptInfluence,
   };
+  if (typeof input.loop === 'boolean') {
+    spec.loop = input.loop;
+  }
+  if (
+    typeof input.promptInfluence === 'number' &&
+    Number.isFinite(input.promptInfluence)
+  ) {
+    spec.promptInfluence = Math.min(1, Math.max(0, input.promptInfluence));
+  }
+  return spec;
 }
 
 function createSubmissionId(): string {
@@ -147,8 +155,7 @@ export async function runAmbientSfxGeneration(options: {
 
   const spec = buildAmbientSfxSpec({
     prompt,
-    durationSeconds: options.durationSeconds ?? 10,
-    loop: true,
+    durationSeconds: options.durationSeconds ?? 6,
   });
 
   let cancelled = false;
@@ -189,34 +196,83 @@ export async function runAmbientSfxGeneration(options: {
       return { ok: false, cancelled: true };
     }
 
-    if (
-      job.status !== 'completed' &&
-      job.status !== 'failed' &&
-      job.status !== 'canceled' &&
-      job.status !== 'timeout'
-    ) {
+    const isTerminalStatus = (status: string) =>
+      status === 'completed' ||
+      status === 'failed' ||
+      status === 'canceled' ||
+      status === 'timeout';
+
+    if (!isTerminalStatus(job.status)) {
+      let pollTimer: ReturnType<typeof setInterval> | null = null;
+      let subscriptionClosed = false;
+      const closeSubscription = () => {
+        if (subscriptionClosed) return;
+        subscriptionClosed = true;
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        void cancelSubscription?.().catch(() => undefined);
+      };
+
       const subscription = await scope.client.ai.scenarioJobs.subscribe(
         job.jobId,
       );
       cancelSubscription = () => subscription.cancel();
 
-      for await (const event of subscription) {
-        if (cancelled || options.signal?.aborted || scope.signal.aborted) {
-          triggerCancel();
-          return { ok: false, cancelled: true };
-        }
-        job = event.job;
-        options.onProgress?.({
-          status: job.status,
-          progressPercent: job.progressPercent,
-        });
+      // Poll scenarioJobs.get as a safety net for async cloud providers whose
+      // subscribe stream stalls after emitting `running`.
+      pollTimer = setInterval(() => {
         if (
-          event.eventType === 'completed' ||
-          event.eventType === 'failed' ||
-          event.eventType === 'canceled' ||
-          event.eventType === 'timeout'
+          cancelled ||
+          subscriptionClosed ||
+          options.signal?.aborted ||
+          scope.signal.aborted
         ) {
-          break;
+          closeSubscription();
+          return;
+        }
+        void scope.client.ai.scenarioJobs
+          .get(job.jobId)
+          .then(res => {
+            if (!res?.job || subscriptionClosed) return;
+            job = res.job;
+            options.onProgress?.({
+              status: job.status,
+              progressPercent: job.progressPercent,
+            });
+            if (isTerminalStatus(job.status)) {
+              closeSubscription();
+            }
+          })
+          .catch(() => undefined);
+      }, 2000);
+
+      try {
+        for await (const event of subscription) {
+          if (cancelled || options.signal?.aborted || scope.signal.aborted) {
+            triggerCancel();
+            return { ok: false, cancelled: true };
+          }
+          job = event.job;
+          options.onProgress?.({
+            status: job.status,
+            progressPercent: job.progressPercent,
+          });
+          if (
+            isTerminalStatus(job.status) ||
+            event.eventType === 'completed' ||
+            event.eventType === 'failed' ||
+            event.eventType === 'canceled' ||
+            event.eventType === 'timeout'
+          ) {
+            break;
+          }
+        }
+      } finally {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
         }
       }
     }

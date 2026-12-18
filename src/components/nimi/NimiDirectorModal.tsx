@@ -43,7 +43,7 @@ const SFX_SUGGESTIONS = [
   'Distant wind chimes and soft mountain breeze at dusk, calm loop',
 ] as const;
 
-const DURATION_CHOICES = [8, 12, 16] as const;
+const DURATION_CHOICES = [4, 6, 8] as const;
 
 export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
   const [tab, setTab] = useState<DirectorTab>('director');
@@ -59,7 +59,7 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
 
   // Custom SFX layer tab state
   const [sfxPrompt, setSfxPrompt] = useState('');
-  const [sfxDuration, setSfxDuration] = useState<number>(12);
+  const [sfxDuration, setSfxDuration] = useState<number>(6);
   const [sfxLoading, setSfxLoading] = useState(false);
   const [sfxProgress, setSfxProgress] = useState<AmbientSfxProgress | null>(
     null,
