@@ -466,6 +466,50 @@ describe('Optional Custom Ambient Layer (audio.sound_effect.generate)', () => {
       'cancelled_by_user',
     );
   });
+
+  it('returns cancelled when aborted during artifacts.read after job completes', async () => {
+    const abortController = new AbortController();
+    let resolveRead!: (value: { bytes: Uint8Array; mimeType: string }) => void;
+    const { scope } = createMockScope({
+      scenarioJobs: {
+        submit: vi.fn(async () => ({
+          job: {
+            jobId: 'job-read-cancel-1',
+            status: 'completed',
+            artifacts: [
+              {
+                artifactId: 'art-delayed-1',
+                mimeType: 'audio/mpeg',
+                durationMs: 8000,
+              },
+            ],
+          },
+        })),
+        subscribe: vi.fn(),
+        get: vi.fn(),
+        cancel: vi.fn(async () => ({ job: { status: 'canceled' } })),
+      },
+      readArtifact: vi.fn(
+        () =>
+          new Promise<{ bytes: Uint8Array; mimeType: string }>(resolve => {
+            resolveRead = resolve;
+          }),
+      ),
+    });
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    const runPromise = runAmbientSfxGeneration({
+      prompt: 'Late rain',
+      signal: abortController.signal,
+    });
+    await vi.waitFor(() => {
+      expect(resolveRead).toBeTypeOf('function');
+    });
+    abortController.abort();
+    resolveRead({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/mpeg' });
+    const result = await runPromise;
+    expect(result).toEqual({ ok: false, cancelled: true });
+  });
 });
 
 describe('Nimi PC Saved Soundscapes, guest isolation, and revocation cleanup', () => {

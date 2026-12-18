@@ -252,6 +252,9 @@ export async function runAmbientSfxGeneration(options: {
     let primaryArtifact = pickPrimaryAudioArtifact(job.artifacts);
     if (!primaryArtifact) {
       const refreshed = await scope.client.ai.scenarioJobs.get(job.jobId);
+      if (cancelled || options.signal?.aborted || scope.signal.aborted) {
+        return { ok: false, cancelled: true };
+      }
       primaryArtifact = pickPrimaryAudioArtifact(refreshed.job.artifacts);
     }
 
@@ -270,6 +273,9 @@ export async function runAmbientSfxGeneration(options: {
       const fetched = await scope.client.ai.artifacts.read(
         primaryArtifact.artifactId,
       );
+      if (cancelled || options.signal?.aborted || scope.signal.aborted) {
+        return { ok: false, cancelled: true };
+      }
       bytes = fetched.bytes;
       mimeType = fetched.mimeType || mimeType;
     }
