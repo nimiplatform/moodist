@@ -2,12 +2,22 @@
   "name": "moodist",
   "type": "module",
   "version": "3.1.1",
+  "license": "MIT",
   "scripts": {
-    "dev": "astro dev",
-    "start": "astro dev",
+    "dev": "nimi-app dev --shell electron",
+    "dev:shell": "nimi-app dev",
+    "dev:renderer": "node scripts/run-astro.mjs dev-renderer",
+    "dev:web": "node scripts/run-astro.mjs dev-web",
+    "start": "astro dev --host 127.0.0.1 --port 4408",
     "build": "astro build",
+    "build:web": "node scripts/run-astro.mjs build-web",
+    "build:web:release": "node scripts/run-astro.mjs build-web-release",
     "preview": "astro preview",
     "astro": "astro",
+    "test": "vitest",
+    "test:app": "vitest run",
+    "sync": "nimi-app sync",
+    "pack": "nimi-app pack",
     "check": "biome check .",
     "check:fix": "biome check --write .",
     "lint": "biome lint .",
@@ -25,7 +35,6 @@
     "@types/howler": "2.2.10",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
-    "@vite-pwa/astro": "1.2.0",
     "astro": "7.3.1",
     "cmdk": "1.1.1",
     "deepmerge": "4.3.1",
@@ -41,7 +50,9 @@
     "react-wrap-balancer": "1.1.0",
     "react-youtube": "10.1.0",
     "uuid": "14.0.0",
-    "zustand": "4.4.3"
+    "zustand": "4.4.3",
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
@@ -51,9 +62,14 @@
     "commitizen": "4.3.1",
     "cz-conventional-changelog": "3.3.0",
     "husky": "9.1.7",
+    "jsdom": "^26.1.0",
     "lint-staged": "17.0.7",
     "postcss-nesting": "14.0.0",
     "standard-version": "9.5.0",
-    "workbox-window": "7.4.1"
-  }
+    "vitest": "^5.1.2",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
+  },
+  "private": true,
+  "packageManager": "pnpm@10.34.9"
 }

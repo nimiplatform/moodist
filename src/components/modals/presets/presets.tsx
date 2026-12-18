@@ -1,4 +1,5 @@
 import { Modal, ModalHeader, ModalTitle } from '@/components/modal';
+import { NimiPcMixesSection } from '@/components/nimi';
 import { New } from './new';
 import { List } from './list';
 
@@ -18,6 +19,8 @@ export function PresetsModal({ onClose, show }: PresetsModalProps) {
       <New onSaved={onClose} />
       <div className={styles.divider} />
       <List close={onClose} />
+      <div className={styles.divider} />
+      <NimiPcMixesSection compact onApplied={onClose} />
     </Modal>
   );
 }

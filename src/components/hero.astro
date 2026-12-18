@@ -4,13 +4,16 @@ import { BsSoundwave } from 'react-icons/bs/index';
 import { Container } from './container';
 
 import { count as soundCount } from '@/lib/sounds';
+import { getAssetPath } from '@/helpers/path';
 
 const count = soundCount();
+const heroBgSrc = getAssetPath('/images/hero-background.webp');
+const logoSrc = getAssetPath('/logo.svg');
 ---
 
 <div class="hero">
   <div aria-hidden="true" class="background">
-    <img alt="" src="/images/hero-background.webp" />
+    <img alt="" src={heroBgSrc} />
   </div>
 
   <Container>
@@ -21,7 +24,7 @@ const count = soundCount();
           aria-hidden="true"
           class="logo"
           height={44}
-          src="/logo.svg"
+          src={logoSrc}
           width={44}
         />
       </div>

@@ -72,7 +72,7 @@ export function Modal({
       };
 
   const content = (
-    <FocusTrap active={show}>
+    <FocusTrap active={show} focusTrapOptions={{ allowOutsideClick: true }}>
       <div>
         <motion.div
           {...animationProps}

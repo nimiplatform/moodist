@@ -14,6 +14,8 @@ import { SoundSearch } from '@/components/sound-search/sound-search';
 import { Toolbar } from '@/components/toolbar';
 import { SnackbarProvider } from '@/contexts/snackbar';
 import { MediaControls } from '@/components/media-controls';
+import { CustomSfxStrip } from '@/components/nimi';
+import { useNimiSoundscapes } from '@/nimi/use-nimi-soundscapes';
 
 import { sounds } from '@/data/sounds';
 import { FADE_OUT } from '@/constants/events';
@@ -23,6 +25,9 @@ import { subscribe } from '@/lib/event';
 
 export function App() {
   const categories = useMemo(() => sounds.categories, []);
+
+  // Passive shell observation only — never opens Nimi Center on page load.
+  useNimiSoundscapes();
 
   const favorites = useSoundStore(useShallow(state => state.getFavorites()));
   const pause = useSoundStore(state => state.pause);
@@ -94,6 +99,7 @@ export function App() {
         <Container>
           <div id="app" />
           <Buttons />
+          <CustomSfxStrip />
           <Categories categories={allCategories} />
         </Container>
 

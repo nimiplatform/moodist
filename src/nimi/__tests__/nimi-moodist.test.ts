@@ -1,0 +1,559 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  NIMI_CONNECTION_REQUIRED_REASON_CODE,
+  type NimiAppScope,
+  type NimiShellElement,
+} from '@nimiplatform/app-shell';
+
+import { usePresetStore } from '@/stores/preset';
+import { useSoundStore } from '@/stores/sound';
+import { getMoodistSoundCatalog } from '@/nimi/catalog';
+import {
+  parseDirectedSoundscape,
+  runSoundscapeDirector,
+  soundscapeToMixMap,
+} from '@/nimi/director';
+import {
+  NIMI_SOUNDSCAPES_DOC_PATH,
+  nimiSoundscapeStorage,
+} from '@/nimi/pc-storage';
+import {
+  nimiActiveTasks,
+  setNimiRuntimeOverride,
+  setNimiShellOverride,
+} from '@/nimi/runtime';
+import { buildAmbientSfxSpec, runAmbientSfxGeneration } from '@/nimi/sfx';
+import { useCustomSfxStore } from '@/nimi/sfx-player';
+
+function createMockShell(initialScope: NimiAppScope | null = null) {
+  const target = new EventTarget();
+  const shell = Object.assign(target, {
+    scope: initialScope,
+    snapshot: initialScope
+      ? {
+          identity: {
+            status: 'signed-in',
+            user: { displayName: 'Ada', handle: 'ada' },
+          },
+        }
+      : {
+          identity: {
+            status: 'signed-out',
+            user: null,
+          },
+        },
+  }) as unknown as NimiShellElement & {
+    scope: NimiAppScope | null;
+    snapshot: unknown;
+  };
+  return shell;
+}
+
+function createMockScope(
+  options: {
+    viewKey?: string;
+    initialDocs?: Record<string, unknown>;
+    streamTurn?: ReturnType<typeof vi.fn>;
+    scenarioJobs?: {
+      submit: ReturnType<typeof vi.fn>;
+      subscribe: ReturnType<typeof vi.fn>;
+      get: ReturnType<typeof vi.fn>;
+      cancel: ReturnType<typeof vi.fn>;
+    };
+    readArtifact?: ReturnType<typeof vi.fn>;
+  } = {},
+) {
+  const abortController = new AbortController();
+  const docs = new Map<string, unknown>(
+    Object.entries(options.initialDocs ?? {}),
+  );
+
+  const readJson = vi.fn(async (docPath: string) => {
+    if (!docs.has(docPath)) {
+      const err = Object.assign(new Error('not found'), {
+        code: 'NOT_FOUND',
+        status: 404,
+      });
+      throw err;
+    }
+    return { value: docs.get(docPath) };
+  });
+
+  const writeJson = vi.fn(async (docPath: string, value: unknown) => {
+    docs.set(docPath, value);
+    return { ok: true };
+  });
+
+  const scope = {
+    viewKey: options.viewKey ?? 'acct-1::pc-1',
+    signal: abortController.signal,
+    client: {
+      ai: {
+        text: {
+          streamTurn: options.streamTurn ?? vi.fn(),
+        },
+        scenarioJobs: options.scenarioJobs ?? {
+          submit: vi.fn(),
+          subscribe: vi.fn(),
+          get: vi.fn(),
+          cancel: vi.fn(async () => ({ job: { status: 'canceled' } })),
+        },
+        artifacts: {
+          read: options.readArtifact ?? vi.fn(),
+        },
+      },
+      storage: {
+        readJson,
+        writeJson,
+      },
+    },
+  } as unknown as NimiAppScope;
+
+  return { scope, abortController, docs, readJson, writeJson };
+}
+
+beforeEach(() => {
+  setNimiRuntimeOverride(null);
+  setNimiShellOverride(null);
+  nimiActiveTasks.abortAll();
+  nimiSoundscapeStorage.resetForTests();
+  useCustomSfxStore.getState().clearAll();
+  usePresetStore.setState({ presets: [] });
+  useSoundStore.getState().unselectAll(false);
+  useSoundStore.getState().pause();
+});
+
+afterEach(() => {
+  setNimiRuntimeOverride(null);
+  setNimiShellOverride(null);
+  nimiActiveTasks.abortAll();
+  nimiSoundscapeStorage.resetForTests();
+  useCustomSfxStore.getState().clearAll();
+});
+
+describe('Moodist AI Soundscape Director mix parser', () => {
+  it('parses fenced JSON, resolves normalized labels, clamps percentages, and drops unknown IDs', () => {
+    const raw = [
+      '```json',
+      JSON.stringify({
+        title: '深夜东京旧书店',
+        atmosphere: 'Soft rain on cedar glass with warm quiet pages turning.',
+        tracks: [
+          {
+            id: 'rain-on-window',
+            volume: 0.55,
+            reason: 'Steady drizzle outside',
+          },
+          { id: 'Library', volume: 40, reason: 'Quiet bookstore room tone' },
+          { id: 'vinyl_effect', volume: '25%', reason: 'Warm vintage air' },
+          { id: 'nonexistent-spaceship-laser', volume: 0.8 },
+          { id: 'rain-on-window', volume: 0.9 },
+        ],
+        ritual: {
+          focusMinutes: 45,
+          breakMinutes: 10,
+          intention: 'Finish one clean module before pausing for tea.',
+        },
+        customLayerPrompt:
+          'Soft paper pages turning in a quiet wooden bookstore',
+      }),
+      '```',
+    ].join('\n');
+
+    const parsed = parseDirectedSoundscape(raw, getMoodistSoundCatalog());
+    expect(parsed.title).toBe('深夜东京旧书店');
+    expect(parsed.tracks).toHaveLength(3);
+    expect(parsed.tracks[0]).toMatchObject({
+      id: 'rain-on-window',
+      volume: 0.55,
+    });
+    expect(parsed.tracks[1]).toMatchObject({ id: 'library', volume: 0.4 });
+    expect(parsed.tracks[2]).toMatchObject({
+      id: 'vinyl-effect',
+      volume: 0.25,
+    });
+    expect(parsed.ritual).toEqual({
+      focusMinutes: 45,
+      breakMinutes: 10,
+      intention: 'Finish one clean module before pausing for tea.',
+    });
+    expect(parsed.customLayerPrompt).toContain('bookstore');
+
+    // Applying into Moodist's live store selects exact tracks & volumes
+    const mixMap = soundscapeToMixMap(parsed);
+    useSoundStore.getState().override(mixMap, true);
+    const liveSounds = useSoundStore.getState().sounds;
+    expect(liveSounds['rain-on-window'].isSelected).toBe(true);
+    expect(liveSounds['rain-on-window'].volume).toBe(0.55);
+    expect(liveSounds.library.isSelected).toBe(true);
+    expect(liveSounds.library.volume).toBe(0.4);
+    expect(liveSounds['vinyl-effect'].isSelected).toBe(true);
+    expect(liveSounds['vinyl-effect'].volume).toBe(0.25);
+  });
+
+  it('rejects responses that contain zero valid Moodist track IDs', () => {
+    expect(() =>
+      parseDirectedSoundscape(
+        JSON.stringify({
+          title: 'Invalid Mix',
+          tracks: [{ id: 'made-up-sound', volume: 0.5 }],
+        }),
+        getMoodistSoundCatalog(),
+      ),
+    ).toThrow(/valid Moodist sound tracks/i);
+  });
+});
+
+describe('Guest-preview passive startup & AI Director streaming/cancellation', () => {
+  it('starts passively in guest-preview mode without ever invoking requireNimiRuntime', () => {
+    const requireSpy = vi.fn();
+    setNimiRuntimeOverride(requireSpy);
+    const shell = createMockShell(null);
+    setNimiShellOverride(shell);
+
+    nimiSoundscapeStorage.start();
+
+    expect(requireSpy).not.toHaveBeenCalled();
+    expect(nimiSoundscapeStorage.getSnapshot()).toMatchObject({
+      connected: false,
+      status: 'guest-local',
+      soundscapes: [],
+    });
+  });
+
+  it('returns blocked cleanly when requireNimiRuntime reports connection required', async () => {
+    const requireSpy = vi.fn(async () => ({
+      ok: false as const,
+      reason: 'disconnected' as const,
+      reasonCode: NIMI_CONNECTION_REQUIRED_REASON_CODE,
+      prompted: true,
+    }));
+    setNimiRuntimeOverride(requireSpy);
+
+    const outcome = await runSoundscapeDirector({
+      prompt: 'Rainy Tokyo bookstore',
+    });
+
+    expect(requireSpy).toHaveBeenCalledWith({
+      feature: 'AI Soundscape Director',
+      action: 'ai',
+      slotId: 'director',
+    });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok && 'blocked' in outcome) {
+      expect(outcome.blocked.reasonCode).toBe(
+        NIMI_CONNECTION_REQUIRED_REASON_CODE,
+      );
+    } else {
+      throw new Error('Expected blocked result');
+    }
+  });
+
+  it('streams director chunks and supports immediate cancellation via AbortController', async () => {
+    const cancelSpy = vi.fn(async () => undefined);
+    const abortController = new AbortController();
+
+    const streamTurn = vi.fn(async () => {
+      const iterable = {
+        cancel: cancelSpy,
+        async *[Symbol.asyncIterator]() {
+          yield { type: 'delta', text: '{"title":"Rainy Study",' };
+          abortController.abort();
+          yield {
+            type: 'delta',
+            text: '"tracks":[{"id":"light-rain","volume":0.5}]}',
+          };
+        },
+      };
+      return iterable;
+    });
+
+    const { scope } = createMockScope({ streamTurn });
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    const deltas: string[] = [];
+    const outcome = await runSoundscapeDirector({
+      prompt: 'Quiet rain study',
+      signal: abortController.signal,
+      onDelta: delta => deltas.push(delta),
+    });
+
+    expect(deltas.length).toBeGreaterThan(0);
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(outcome).toMatchObject({ ok: false, cancelled: true });
+  });
+
+  it('completes a streamed director mix end-to-end', async () => {
+    const payload = JSON.stringify({
+      title: 'Calm Rain Desk',
+      atmosphere: 'Focused evening drizzle.',
+      tracks: [
+        { id: 'light-rain', volume: 0.5 },
+        { id: 'brown-noise', volume: 0.35 },
+      ],
+    });
+    const streamTurn = vi.fn(async () => ({
+      cancel: vi.fn(async () => undefined),
+      async *[Symbol.asyncIterator]() {
+        yield { type: 'delta', text: payload.slice(0, 30) };
+        yield { type: 'delta', text: payload.slice(30) };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    }));
+    const { scope } = createMockScope({ streamTurn });
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    const outcome = await runSoundscapeDirector({ prompt: 'Calm rain desk' });
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) {
+      expect(outcome.soundscape.title).toBe('Calm Rain Desk');
+      expect(outcome.soundscape.tracks.map(t => t.id)).toEqual([
+        'light-rain',
+        'brown-noise',
+      ]);
+    }
+  });
+});
+
+describe('Optional Custom Ambient Layer (audio.sound_effect.generate)', () => {
+  it('submits canonical sound-effect-generate job, fetches artifact bytes, and supports cancel', async () => {
+    const spec = buildAmbientSfxSpec({
+      prompt: 'Soft rain on cedar eaves',
+      durationSeconds: 12,
+    });
+    expect(spec).toEqual({
+      type: 'sound-effect-generate',
+      prompt: 'Soft rain on cedar eaves',
+      durationSeconds: 12,
+      loop: true,
+      promptInfluence: 0.45,
+    });
+
+    const audioBytes = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
+    const submit = vi.fn(async () => ({
+      job: {
+        jobId: 'job-sfx-1',
+        scenarioType: 'sound-effect-generate',
+        status: 'running',
+        progressPercent: 20,
+        artifacts: [],
+      },
+    }));
+    const subscribe = vi.fn(async () => ({
+      cancel: vi.fn(async () => undefined),
+      async *[Symbol.asyncIterator]() {
+        yield {
+          eventType: 'completed',
+          job: {
+            jobId: 'job-sfx-1',
+            scenarioType: 'sound-effect-generate',
+            status: 'completed',
+            progressPercent: 100,
+            artifacts: [
+              {
+                artifactRole: 'primary',
+                artifactId: 'art-sfx-1',
+                mimeType: 'audio/mpeg',
+                bytes: new Uint8Array(),
+                durationMs: 12000,
+              },
+            ],
+          },
+        };
+      },
+    }));
+    const readArtifact = vi.fn(async () => ({
+      bytes: audioBytes,
+      mimeType: 'audio/mpeg',
+      sizeBytes: audioBytes.byteLength,
+    }));
+
+    const { scope } = createMockScope({
+      scenarioJobs: {
+        submit,
+        subscribe,
+        get: vi.fn(),
+        cancel: vi.fn(async () => ({ job: { status: 'canceled' } })),
+      },
+      readArtifact,
+    });
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    const progressUpdates: number[] = [];
+    const result = await runAmbientSfxGeneration({
+      prompt: 'Soft rain on cedar eaves',
+      durationSeconds: 12,
+      onProgress: p => progressUpdates.push(p.progressPercent),
+    });
+
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'sound-effect-generate',
+        loop: true,
+        durationSeconds: 12,
+      }),
+      expect.objectContaining({
+        selection: { slotId: 'sfx' },
+      }),
+    );
+    expect(readArtifact).toHaveBeenCalledWith('art-sfx-1');
+    expect(progressUpdates).toEqual([20, 100]);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.layer.bytes).toEqual(audioBytes);
+      expect(result.layer.durationMs).toBe(12000);
+    }
+  });
+
+  it('cancels active scenario job on AbortSignal', async () => {
+    const abortController = new AbortController();
+    const cancelJobSpy = vi.fn(async () => ({ job: { status: 'canceled' } }));
+    const cancelSubSpy = vi.fn(async () => undefined);
+
+    const { scope } = createMockScope({
+      scenarioJobs: {
+        submit: vi.fn(async () => ({
+          job: {
+            jobId: 'job-cancel-1',
+            scenarioType: 'sound-effect-generate',
+            status: 'running',
+            progressPercent: 10,
+            artifacts: [],
+          },
+        })),
+        subscribe: vi.fn(async () => ({
+          cancel: cancelSubSpy,
+          async *[Symbol.asyncIterator]() {
+            yield {
+              eventType: 'running',
+              job: {
+                jobId: 'job-cancel-1',
+                status: 'running',
+                progressPercent: 40,
+                artifacts: [],
+              },
+            };
+            abortController.abort();
+            yield {
+              eventType: 'running',
+              job: {
+                jobId: 'job-cancel-1',
+                status: 'running',
+                progressPercent: 60,
+                artifacts: [],
+              },
+            };
+          },
+        })),
+        get: vi.fn(),
+        cancel: cancelJobSpy,
+      },
+    });
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    const result = await runAmbientSfxGeneration({
+      prompt: 'Distant thunder',
+      signal: abortController.signal,
+    });
+
+    expect(result).toEqual({ ok: false, cancelled: true });
+    expect(cancelSubSpy).toHaveBeenCalled();
+    expect(cancelJobSpy).toHaveBeenCalledWith(
+      'job-cancel-1',
+      'cancelled_by_user',
+    );
+  });
+});
+
+describe('Nimi PC Saved Soundscapes, guest isolation, and revocation cleanup', () => {
+  it('never silently merges guest presets on connect, imports only on explicit user action, and purges on revocation', async () => {
+    // Seed a guest local preset before connecting
+    usePresetStore.setState({
+      presets: [
+        {
+          id: 'guest-1',
+          label: 'Guest Rain',
+          sounds: { 'light-rain': 0.6 },
+        },
+      ],
+    });
+
+    const { scope, writeJson } = createMockScope({
+      viewKey: 'user-ada::pc-home',
+    });
+    const shell = createMockShell(null);
+    setNimiShellOverride(shell);
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    nimiSoundscapeStorage.start();
+
+    // Connect scope via nimi:scope-change
+    shell.scope = scope;
+    shell.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: { scope, viewKey: scope.viewKey },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(nimiSoundscapeStorage.getSnapshot().status).toBe('ready');
+    });
+
+    // Never auto-writes browser presets to Nimi PC and does not force a guest-import prompt
+    expect(writeJson).not.toHaveBeenCalled();
+    expect(nimiSoundscapeStorage.getSnapshot().pendingGuestImport).toBeNull();
+
+    // Explicit save writes normalized JSON to moodist/v1/soundscapes.json
+    const saved = await nimiSoundscapeStorage.saveSoundscape({
+      label: 'Guest Rain',
+      sounds: { 'light-rain': 0.6 },
+    });
+    expect(saved.ok).toBe(true);
+    expect(writeJson).toHaveBeenCalledWith(
+      NIMI_SOUNDSCAPES_DOC_PATH,
+      expect.objectContaining({
+        format: 'moodist.nimi-soundscapes/v1',
+      }),
+    );
+    expect(nimiSoundscapeStorage.getSnapshot().soundscapes).toHaveLength(1);
+
+    // Add a custom session audio layer and an active in-flight task
+    useCustomSfxStore.getState().addLayer({
+      id: 'sfx-1',
+      title: 'Cedar rain',
+      prompt: 'Cedar rain',
+      bytes: new Uint8Array([1, 2, 3]),
+      mimeType: 'audio/mpeg',
+      durationMs: 10000,
+      artifactId: 'art-1',
+    });
+    const abortTaskSpy = vi.fn();
+    nimiActiveTasks.register(abortTaskSpy);
+    expect(useCustomSfxStore.getState().layers).toHaveLength(1);
+
+    // Transient disconnect (scope: null / retained: true) aborts in-flight tasks ONLY and preserves workspace state!
+    shell.scope = null;
+    shell.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: { scope: null, viewKey: scope.viewKey },
+      }),
+    );
+    expect(abortTaskSpy).toHaveBeenCalledTimes(1);
+    expect(useCustomSfxStore.getState().layers).toHaveLength(1);
+    expect(nimiSoundscapeStorage.getSnapshot().soundscapes).toHaveLength(1);
+
+    // Revoke access -> aborts tasks, clears session SFX layers, purges cached Nimi PC mixes, keeps local presets intact
+    shell.dispatchEvent(new CustomEvent('nimi:revoked'));
+
+    expect(useCustomSfxStore.getState().layers).toHaveLength(0);
+    expect(nimiSoundscapeStorage.getSnapshot()).toMatchObject({
+      connected: false,
+      status: 'guest-local',
+      soundscapes: [],
+      accountLabel: null,
+      viewKey: null,
+    });
+    // Local preset remains completely intact
+    expect(usePresetStore.getState().presets).toHaveLength(1);
+  });
+});

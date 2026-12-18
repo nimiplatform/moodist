@@ -13,6 +13,7 @@ import { useSoundEffect } from '@/hooks/use-sound-effect';
 import { useFlowmodoroStore } from '@/stores/flowmodoro';
 import { useSettingsStore } from '@/stores/settings';
 import { useCloseListener } from '@/hooks/use-close-listener';
+import { getAssetPath } from '@/helpers/path';
 
 import styles from './flowmodoro.module.css';
 
@@ -35,7 +36,7 @@ export function Flowmodoro({ onClose, open, show }: FlowmodoroProps) {
   const timer = selectedTab === 'break' ? breakSeconds : focusSeconds;
   const alarmVolume = useSettingsStore(state => state.alarmVolume);
 
-  const alarm = useSoundEffect('/sounds/alarm.mp3', alarmVolume);
+  const alarm = useSoundEffect(getAssetPath('/sounds/alarm.mp3'), alarmVolume);
 
   const defaultBreakPercentage = useMemo(() => ({ break: 20 }), []);
 

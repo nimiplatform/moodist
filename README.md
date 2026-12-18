@@ -72,6 +72,19 @@ You can also [Buy Me a Coffee](https://buymeacoffee.com/remvze) to help me maint
 
 This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
 
+## Nimi Adaptation
+
+- **Upstream repository:** https://github.com/remvze/moodist (MIT)
+- **Upstream baseline commit:** `11c0be2200116a3635880d600fd6953899cc51a3` (`v3.1.1`)
+- **Nimi fork:** https://github.com/nimiplatform/moodist (`nimi` branch)
+- **Carriers:** `managed-web` (Nimi Desktop) and `web` (Hosted Web), `access_mode: guest-preview`, `app_id: io.github.nimiplatform.moodist`
+- **Nimi capabilities:**
+  - Single root `<nimi-shell>` with passive guest-preview startup and zero PWA Service Worker.
+  - **AI Soundscape Director (`director`, `text.generate`):** streams natural-language moods/scenes into live multi-track Moodist mixes and focus rituals.
+  - **Custom Ambient Layer (`sfx`, optional `audio.sound_effect.generate`):** synthesizes bespoke loopable ambient layers mixed alongside built-in tracks.
+  - **Nimi PC Saved Soundscapes (`scope.client.storage`):** explicit save/load/delete on Nimi PC with strict guest-preset isolation and revocation cleanup.
+  - All 91 built-in audio tracks preserved at original duration and optimized to fit within Nimi Desktop's 64 MiB unpacked `.nimiapp` bundle limit.
+
 ### Third-Party Assets
 
 Some sounds used in this project are sourced from third-party providers and **are subject to different licenses**:

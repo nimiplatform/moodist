@@ -1,5 +1,8 @@
 # build output
 dist/
+dist-web/
+.vite/
+.nimi/local/
 
 # generated types
 .astro/
@@ -19,3 +22,6 @@ pnpm-debug.log*
 
 # macOS-specific files
 .DS_Store
+
+**/.vite/
+

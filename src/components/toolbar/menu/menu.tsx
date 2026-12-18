@@ -5,6 +5,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { AnimatePresence, motion } from 'motion/react';
 
 import {
+  AiDirectorItem,
   ShuffleItem,
   ShareItem,
   DonateItem,
@@ -36,6 +37,7 @@ import { BinauralModal } from '@/components/modals/binaural';
 import { IsochronicModal } from '@/components/modals/isochronic';
 import { LofiModal } from '@/components/modals/lofi';
 import { RadioModal } from '@/components/modals/radio';
+import { NimiDirectorModal } from '@/components/nimi';
 import {
   Pomodoro,
   Flowmodoro,
@@ -52,7 +54,7 @@ import { useCloseListener } from '@/hooks/use-close-listener';
 import { closeModals } from '@/lib/modal';
 import { toggleTheme } from '@/lib/theme';
 import { subscribe } from '@/lib/event';
-import { OPEN_PRESETS } from '@/constants/events';
+import { OPEN_AI_DIRECTOR, OPEN_PRESETS } from '@/constants/events';
 
 export function Menu() {
   const [isOpen, setIsOpen] = useState(false);
@@ -62,6 +64,7 @@ export function Menu() {
 
   const initial = useMemo(
     () => ({
+      aiDirector: false,
       binaural: false,
       breathing: false,
       countdown: false,
@@ -103,6 +106,7 @@ export function Menu() {
   );
 
   useHotkeys('shift+m', () => setIsOpen(prev => !prev));
+  useHotkeys('shift+a', () => open('aiDirector'));
   useHotkeys('shift+alt+p', () => open('presets'));
   useHotkeys('shift+h', () => open('shortcuts'));
   useHotkeys('shift+b', () => open('breathing'));
@@ -117,6 +121,10 @@ export function Menu() {
   useHotkeys('shift+alt+t', () => open('sleepTimer'));
 
   useEffect(() => subscribe(OPEN_PRESETS, () => open('presets')), [open]);
+  useEffect(
+    () => subscribe(OPEN_AI_DIRECTOR, () => open('aiDirector')),
+    [open],
+  );
 
   useCloseListener(closeAll);
 
@@ -153,6 +161,7 @@ export function Menu() {
                     initial="hidden"
                     variants={variants}
                   >
+                    <AiDirectorItem open={() => open('aiDirector')} />
                     <PresetsItem open={() => open('presets')} />
                     <ShareItem open={() => open('shareLink')} />
                     <ShuffleItem />
@@ -191,6 +200,10 @@ export function Menu() {
         </DropdownMenu.Root>
       </div>
 
+      <NimiDirectorModal
+        show={modals.aiDirector}
+        onClose={() => close('aiDirector')}
+      />
       <ShareLinkModal
         show={modals.shareLink}
         onClose={() => close('shareLink')}

@@ -1,0 +1,58 @@
+schema_version: 2
+app_id: io.github.nimiplatform.moodist
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: Moodist
+    summary: Ambient sound mixer for focus and calm with curated sounds, Pomodoro and breathing tools, Nimi AI Soundscape Director, optional AI ambient texture layers, and Nimi PC saved mixes.
+  zh:
+    display_name: Moodist 氛围声景
+    summary: 专注与冥想白噪音混音器，内置精选环境音、番茄钟与呼吸练习，并集成 Nimi AI 声景导演、可选 AI 定制音效层与 Nimi PC 声景保存。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: moodist
+routing_mode: spa
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: director
+    capability_contract: text.generate
+    label: AI Soundscape Director
+    description: Turns a natural-language mood, scene, or task into a live multi-track Moodist sound mix and suggested focus ritual.
+    required: true
+  - slot_id: sfx
+    capability_contract: audio.sound_effect.generate
+    label: Custom Ambient Layer
+    description: Optional sound effect model that generates a custom loopable ambient texture played alongside Moodist's built-in tracks.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4408
+  web:
+    command: pnpm run dev:web
+    local_port: 4408
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/nimiplatform/moodist
+  support_url: https://github.com/nimiplatform/moodist/issues
