@@ -54,7 +54,7 @@ import { useCloseListener } from '@/hooks/use-close-listener';
 import { closeModals } from '@/lib/modal';
 import { toggleTheme } from '@/lib/theme';
 import { subscribe } from '@/lib/event';
-import { OPEN_AI_DIRECTOR, OPEN_PRESETS } from '@/constants/events';
+import { OPEN_PRESETS } from '@/constants/events';
 
 export function Menu() {
   const [isOpen, setIsOpen] = useState(false);
@@ -121,10 +121,6 @@ export function Menu() {
   useHotkeys('shift+alt+t', () => open('sleepTimer'));
 
   useEffect(() => subscribe(OPEN_PRESETS, () => open('presets')), [open]);
-  useEffect(
-    () => subscribe(OPEN_AI_DIRECTOR, () => open('aiDirector')),
-    [open],
-  );
 
   useCloseListener(closeAll);
 

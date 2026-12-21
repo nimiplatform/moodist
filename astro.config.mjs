@@ -22,6 +22,12 @@ function createAstroNimiVitePlugin() {
     ...inner,
     name: 'nimi-app-astro',
     async config(userConfig, envInfo) {
+      // Astro runs an internal Vite `serve` instance during `astro build`'s
+      // `syncInternal` step to generate `.astro/types.d.ts` before invoking
+      // Vite's actual `build` pass. Defer release-mode config to `command === 'build'`.
+      if (isWebRelease && envInfo.command === 'serve') {
+        return null;
+      }
       const result = inner.config ? await inner.config(userConfig, envInfo) : null;
       if (!result || typeof result !== 'object') return result;
 
@@ -30,6 +36,9 @@ function createAstroNimiVitePlugin() {
       return rest;
     },
     async configureServer(server) {
+      if (isWebRelease) {
+        return;
+      }
       // Inject #nimi-shell-bootstrap and /__nimi/shell/dev/shell.js into SSR-rendered
       // Astro HTML documents in dev mode via nimiAppVitePlugin's canonical transformIndexHtml.
       server.middlewares.use((req, res, next) => {

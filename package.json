@@ -51,8 +51,8 @@
     "react-youtube": "10.1.0",
     "uuid": "14.0.0",
     "zustand": "4.4.3",
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0"
+    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.27.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
@@ -67,7 +67,7 @@
     "postcss-nesting": "14.0.0",
     "standard-version": "9.5.0",
     "vitest": "^5.1.2",
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.0",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "private": true,

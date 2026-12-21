@@ -603,4 +603,160 @@ describe('Nimi PC Saved Soundscapes, guest isolation, and revocation cleanup', (
     // Local preset remains completely intact
     expect(usePresetStore.getState().presets).toHaveLength(1);
   });
+
+  it('handles app-shell 0.27 nimi:scope-change retained/reason semantics cleanly', async () => {
+    useSoundStore.getState().override({ 'light-rain': 0.55, cafe: 0.3 }, true);
+    useSoundStore.getState().play();
+    usePresetStore.setState({
+      presets: [
+        {
+          id: 'local-1',
+          label: 'Desk Rain',
+          sounds: { 'light-rain': 0.55, cafe: 0.3 },
+        },
+      ],
+    });
+
+    const { scope } = createMockScope({ viewKey: 'user-ada::pc-home' });
+    const shell = createMockShell(null);
+    setNimiShellOverride(shell);
+    setNimiRuntimeOverride(async () => ({ ok: true as const, scope }));
+
+    nimiSoundscapeStorage.start();
+    shell.scope = scope;
+    shell.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope,
+          viewKey: scope.viewKey,
+          retained: true,
+          reason: 'connected',
+        },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(nimiSoundscapeStorage.getSnapshot().status).toBe('ready');
+    });
+
+    await nimiSoundscapeStorage.saveSoundscape({
+      label: 'Night Library',
+      sounds: { library: 0.5 },
+    });
+    useCustomSfxStore.getState().addLayer({
+      id: 'sfx-2',
+      title: 'Soft vinyl',
+      prompt: 'Soft vinyl crackle',
+      bytes: new Uint8Array([1, 2, 3]),
+      mimeType: 'audio/mpeg',
+      durationMs: 6000,
+      artifactId: 'art-2',
+    });
+
+    const abortTaskSpy = vi.fn();
+    nimiActiveTasks.register(abortTaskSpy);
+
+    // Transient disconnect (retained: true) preserves loaded Nimi PC mixes and custom layers
+    shell.scope = null;
+    shell.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: scope.viewKey,
+          retained: true,
+          reason: 'transient-disconnect',
+        },
+      }),
+    );
+    expect(abortTaskSpy).toHaveBeenCalledTimes(1);
+    expect(nimiSoundscapeStorage.getSnapshot().soundscapes).toHaveLength(1);
+    expect(useCustomSfxStore.getState().layers).toHaveLength(1);
+    expect(useSoundStore.getState().isPlaying).toBe(true);
+
+    // Signed-out scope-change (retained: false) clears private account state but keeps playback and local presets
+    shell.dispatchEvent(
+      new CustomEvent('nimi:scope-change', {
+        detail: {
+          scope: null,
+          viewKey: null,
+          retained: false,
+          reason: 'signed-out',
+        },
+      }),
+    );
+    expect(nimiSoundscapeStorage.getSnapshot()).toMatchObject({
+      connected: false,
+      status: 'guest-local',
+      soundscapes: [],
+      accountLabel: null,
+      viewKey: null,
+    });
+    expect(useCustomSfxStore.getState().layers).toHaveLength(0);
+    expect(usePresetStore.getState().presets).toHaveLength(1);
+    expect(useSoundStore.getState().isPlaying).toBe(true);
+    expect(useSoundStore.getState().sounds['light-rain'].isSelected).toBe(true);
+  });
+
+  it('keeps playback and director working when optional sfx slot is unconfigured or connection is cancelled', async () => {
+    useSoundStore.getState().override({ 'brown-noise': 0.5 }, true);
+    useSoundStore.getState().play();
+    usePresetStore.setState({
+      presets: [
+        {
+          id: 'local-2',
+          label: 'Focus Noise',
+          sounds: { 'brown-noise': 0.5 },
+        },
+      ],
+    });
+
+    const payload = JSON.stringify({
+      title: 'Rainy Desk',
+      atmosphere: 'Calm drizzle with soft brown noise.',
+      tracks: [
+        { id: 'light-rain', volume: 0.45 },
+        { id: 'brown-noise', volume: 0.35 },
+      ],
+    });
+    const streamTurn = vi.fn(async () => ({
+      cancel: vi.fn(async () => undefined),
+      async *[Symbol.asyncIterator]() {
+        yield { type: 'delta', text: payload };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    }));
+    const { scope } = createMockScope({ streamTurn });
+
+    // Optional sfx slot unconfigured does not block director or active playback/presets
+    setNimiRuntimeOverride(async options => {
+      if (options?.slotId === 'sfx') {
+        return {
+          ok: false as const,
+          reason: 'slot-unconfigured' as const,
+          reasonCode: NIMI_CONNECTION_REQUIRED_REASON_CODE,
+          prompted: true,
+          slotId: 'sfx',
+        };
+      }
+      return { ok: true as const, scope };
+    });
+
+    const sfxOutcome = await runAmbientSfxGeneration({
+      prompt: 'Soft rain on cedar roof',
+    });
+    expect(sfxOutcome.ok).toBe(false);
+    if (!sfxOutcome.ok && 'blocked' in sfxOutcome) {
+      expect(sfxOutcome.blocked.reason).toBe('slot-unconfigured');
+      expect(sfxOutcome.blocked.slotId).toBe('sfx');
+    } else {
+      throw new Error('Expected sfx slot-unconfigured blocked result');
+    }
+
+    const directorOutcome = await runSoundscapeDirector({
+      prompt: 'Rainy desk study',
+    });
+    expect(directorOutcome.ok).toBe(true);
+    expect(useSoundStore.getState().isPlaying).toBe(true);
+    expect(usePresetStore.getState().presets).toHaveLength(1);
+  });
 });

@@ -4,11 +4,11 @@ Moodist is an ambient sound mixer for focus, study, writing, and calm on Nimi De
 
 ## First steps
 
-1. Open Moodist to start listening immediately—no sign-in is required for Guest Preview. Click any sound tile (or **Play a mix** in the bottom toolbar) to start mixing right away.
-2. Click **AI Director** in the bottom toolbar (or open the menu and choose **AI Soundscape Director**) to describe a vibe, setting, or task—for example, `"Late-night Tokyo used bookstore while coding with light rain outside"`.
+1. Open Moodist to start listening immediately—no sign-in is required for Guest Preview. Click any sound tile (or **Play a mix** in the bottom toolbar) to start mixing right away, and save named local presets in **Your mixes**.
+2. Open the menu in the bottom toolbar and choose **AI Soundscape Director** (or press `Shift + A`) to describe a vibe, setting, or task—for example, `"Late-night Tokyo used bookstore while coding with light rain outside"`. Nimi Center opens on demand only when you run an AI or Nimi PC action while disconnected; cancelling keeps your playback and local presets intact.
 3. Review the streamed soundscape mix and suggested focus ritual, then click **Apply Mix** to set the exact Moodist sound sliders and start playing immediately.
-4. Optional: switch to the **Custom Layer** tab inside the AI Director to synthesize a custom loopable ambient audio layer (powered by your `sfx` model slot) and play it alongside Moodist's built-in sounds.
-5. Open **Nimi PC Mixes** (inside **Your mixes** or the **AI Director** drawer) to save your current mix or reopen saved soundscapes stored on your Nimi PC.
+4. Optional: switch to the **Custom Layer** tab inside the AI Director to synthesize a custom loopable ambient audio layer (powered by your optional `sfx` model slot) and play it alongside Moodist's built-in sounds. Leaving `sfx` unconfigured never blocks sound mixing or the AI Director.
+5. Open **Nimi PC Soundscapes** (inside **Your mixes** or the **AI Director** drawer) to explicitly save your current mix to your Nimi PC or reopen saved soundscapes.
 
 ## Models and configuration
 
@@ -19,10 +19,10 @@ AI routing and credentials are managed in Nimi Center on your Nimi PC. Moodist n
 
 ## Data handling and storage
 
-- **Guest Preview (before connecting Nimi):** Active sound selections, local presets, notes, todos, and preferences stay in browser `localStorage` and are **not** synced to your Nimi PC.
-- **Nimi PC Saved Soundscapes (when connected):** Explicitly saved mixes and presets are stored in Nimi Runtime managed storage (`scope.client.storage`) under your connected Nimi account.
-- **Strict guest isolation:** Guest local presets are never merged silently into a connected Nimi account. When connecting with existing guest presets, Moodist asks explicitly before importing them to your Nimi PC collection.
-- **Disconnect, revocation, or sign-out:** In-flight AI streams and sound-effect jobs are cancelled immediately, cached Nimi PC mixes and custom session audio layers are cleared from memory, and Moodist clearly indicates when changes are stored only locally.
+- **Guest Preview (local browser storage):** Active sound selections, named local presets (**Your mixes**), notes, todos, and preferences stay in browser `localStorage` and work without signing in or connecting a Nimi PC.
+- **Nimi PC Saved Soundscapes (explicit opt-in):** Mixes are stored in Nimi Runtime managed storage (`scope.client.storage`) under your connected Nimi account only when you explicitly click **Save to Nimi PC**.
+- **Strict guest isolation:** Guest local presets are never automatically uploaded or silently merged into your Nimi PC collection when you sign in or connect.
+- **Transient disconnect vs. sign-out or revocation:** On a transient disconnect, in-flight AI jobs stop while your active playback, local presets, and loaded mixes remain intact. On sign-out or revocation, in-flight AI tasks are cancelled and cached Nimi PC mixes and custom session audio layers are cleared from memory, while your browser-local presets remain untouched.
 
 ## Known limitations
 

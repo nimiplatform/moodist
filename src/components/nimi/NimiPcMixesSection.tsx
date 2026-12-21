@@ -8,6 +8,7 @@ import {
   nimiSoundscapeStorage,
   type NimiSavedSoundscape,
 } from '@/nimi/pc-storage';
+import { formatNimiBlockedReason } from '@/nimi/runtime';
 import { useNimiSoundscapes } from '@/nimi/use-nimi-soundscapes';
 import { cn } from '@/helpers/styles';
 
@@ -68,7 +69,11 @@ export function NimiPcMixesSection({
       });
       if (!result.ok) {
         if ('blocked' in result) {
-          // Nimi Center drawer opened contextually; cancel cleanly without redundant error toast.
+          if (!result.blocked.prompted) {
+            setActionError(
+              formatNimiBlockedReason(result.blocked, 'Save to Nimi PC'),
+            );
+          }
           return;
         }
         setActionError(result.error.message);
@@ -87,7 +92,18 @@ export function NimiPcMixesSection({
     setBusy(true);
     try {
       const result = await nimiSoundscapeStorage.refreshOnDemand();
-      if (!result.ok && 'error' in result) {
+      if (!result.ok) {
+        if ('blocked' in result) {
+          if (!result.blocked.prompted) {
+            setActionError(
+              formatNimiBlockedReason(
+                result.blocked,
+                'Nimi PC Saved Soundscapes',
+              ),
+            );
+          }
+          return;
+        }
         setActionError(result.error.message);
       }
     } finally {
@@ -102,34 +118,21 @@ export function NimiPcMixesSection({
     try {
       const result = await nimiSoundscapeStorage.deleteSoundscape(item.id);
       if (!result.ok) {
-        if ('error' in result) {
-          setActionError(result.error.message);
+        if ('blocked' in result) {
+          if (!result.blocked.prompted) {
+            setActionError(
+              formatNimiBlockedReason(
+                result.blocked,
+                'Delete Nimi PC Soundscape',
+              ),
+            );
+          }
+          return;
         }
+        setActionError(result.error.message);
         return;
       }
       showSnackbar('Removed from Nimi PC.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleImportGuest = async () => {
-    if (busy) return;
-    setActionError(null);
-    setBusy(true);
-    try {
-      const result = await nimiSoundscapeStorage.importGuestPresetsToNimiPC();
-      if (!result.ok) {
-        if ('error' in result) {
-          setActionError(result.error.message);
-        }
-        return;
-      }
-      showSnackbar(
-        result.data.importedCount > 0
-          ? `Imported ${result.data.importedCount} mix(es) to Nimi PC.`
-          : 'All guest mixes were already present on Nimi PC.',
-      );
     } finally {
       setBusy(false);
     }
@@ -147,7 +150,7 @@ export function NimiPcMixesSection({
       <div className={styles.headerRow}>
         <div>
           <h3 className={styles.title}>
-            Saved Soundscapes
+            Nimi PC Soundscapes
             {storageState.soundscapes.length > 0
               ? ` (${storageState.soundscapes.length})`
               : ''}

@@ -18,6 +18,7 @@ import {
 import { runAmbientSfxGeneration, type AmbientSfxProgress } from '@/nimi/sfx';
 import { useCustomSfxStore } from '@/nimi/sfx-player';
 import { nimiSoundscapeStorage } from '@/nimi/pc-storage';
+import { formatNimiBlockedReason } from '@/nimi/runtime';
 import { cn } from '@/helpers/styles';
 import { NimiPcMixesSection } from './NimiPcMixesSection';
 
@@ -119,7 +120,18 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
       });
 
       if (!outcome.ok) {
-        if ('blocked' in outcome || 'cancelled' in outcome) {
+        if ('cancelled' in outcome) {
+          return;
+        }
+        if ('blocked' in outcome) {
+          if (!outcome.blocked.prompted) {
+            setDirectorError(
+              formatNimiBlockedReason(
+                outcome.blocked,
+                'AI Soundscape Director',
+              ),
+            );
+          }
           return;
         }
         setDirectorError(outcome.error.message);
@@ -160,7 +172,14 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
         ritual: soundscape.ritual,
       });
       if (!saved.ok) {
-        if ('blocked' in saved) return;
+        if ('blocked' in saved) {
+          if (!saved.blocked.prompted) {
+            setDirectorError(
+              formatNimiBlockedReason(saved.blocked, 'Save to Nimi PC'),
+            );
+          }
+          return;
+        }
         setDirectorError(saved.error.message);
         return;
       }
@@ -197,7 +216,15 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
       });
 
       if (!outcome.ok) {
-        if ('blocked' in outcome || 'cancelled' in outcome) {
+        if ('cancelled' in outcome) {
+          return;
+        }
+        if ('blocked' in outcome) {
+          if (!outcome.blocked.prompted) {
+            setSfxError(
+              formatNimiBlockedReason(outcome.blocked, 'Custom Ambient Layer'),
+            );
+          }
           return;
         }
         setSfxError(outcome.error.message);
@@ -272,17 +299,6 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
 
         {tab === 'director' && (
           <>
-            <div className={styles.slotBar}>
-              <div className={styles.slotCopy}>
-                <strong>Soundscape Director Model</strong>
-                <span>
-                  Composes live multi-track mixes from Moodist&apos;s built-in
-                  catalog
-                </span>
-              </div>
-              <nimi-model-pill slot-id="director" />
-            </div>
-
             <form className={styles.form} onSubmit={handleDirectSubmit}>
               <textarea
                 aria-label="Describe your mood, scene, or focus task"
@@ -421,16 +437,6 @@ export function NimiDirectorModal({ onClose, show }: NimiDirectorModalProps) {
 
         {tab === 'sfx' && (
           <>
-            <div className={styles.slotBar}>
-              <div className={styles.slotCopy}>
-                <strong>Custom Ambient Layer (Optional)</strong>
-                <span>
-                  Generates a bespoke loopable audio texture via Nimi Runtime
-                </span>
-              </div>
-              <nimi-model-pill slot-id="sfx" />
-            </div>
-
             <form className={styles.form} onSubmit={handleSfxSubmit}>
               <textarea
                 aria-label="Describe a custom ambient texture"

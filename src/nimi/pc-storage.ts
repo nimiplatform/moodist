@@ -2,8 +2,10 @@ import type {
   NimiAppScope,
   NimiAppSessionSnapshot,
   NimiRequireRuntimeBlockedResult,
+  NimiScopeChangeReason,
   NimiShellElement,
 } from '@nimiplatform/app-shell';
+import { isNimiStorageNotFoundError } from '@nimiplatform/sdk/app';
 import type { NimiJsonValue } from '@nimiplatform/sdk/contracts';
 
 import { usePresetStore } from '@/stores/preset';
@@ -80,26 +82,6 @@ function createSoundscapeId(): string {
     return crypto.randomUUID();
   }
   return `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const record = error as {
-    code?: unknown;
-    reasonCode?: unknown;
-    status?: unknown;
-    message?: unknown;
-  };
-  const combined =
-    `${String(record.code ?? '')} ${String(record.reasonCode ?? '')} ${String(record.message ?? '')}`.toLowerCase();
-  return (
-    record.status === 404 ||
-    combined.includes('not-found') ||
-    combined.includes('not_found') ||
-    combined.includes('not found') ||
-    combined.includes('enoent') ||
-    combined.includes('missing')
-  );
 }
 
 function sanitizeSoundVolumes(raw: unknown): Record<string, number> {
@@ -195,7 +177,7 @@ export async function readSoundscapesFromStorage(
       updatedAt,
     };
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isNimiStorageNotFoundError(error)) {
       return { soundscapes: [], updatedAt: null };
     }
     throw error;
@@ -348,6 +330,8 @@ export class NimiSoundscapeStorageController {
         event as CustomEvent<{
           readonly scope: NimiAppScope | null;
           readonly viewKey: string | null;
+          readonly retained?: boolean;
+          readonly reason?: NimiScopeChangeReason;
         }>
       ).detail;
 
@@ -357,9 +341,18 @@ export class NimiSoundscapeStorageController {
           detail.viewKey ?? detail.scope.viewKey,
         );
       } else {
-        // Transient disconnect may emit scope: null while webView is retained:
-        // cancel in-flight AI work only and preserve loaded soundscapes/mixes.
-        this.handleTransientDisconnect();
+        const shouldClearAccount =
+          detail?.reason === 'signed-out' ||
+          detail?.reason === 'revoked' ||
+          detail?.reason === 'session-changed' ||
+          detail?.retained === false;
+        if (shouldClearAccount) {
+          this.handleAccountCleared();
+        } else {
+          // Transient disconnect (retained: true) emits scope: null while webView is retained:
+          // cancel in-flight AI work only and preserve loaded soundscapes/mixes.
+          this.handleTransientDisconnect();
+        }
       }
     };
 

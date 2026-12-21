@@ -37,33 +37,6 @@
   }
 }
 
-.slotBar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  background-color: var(--color-background);
-  border: 1px solid var(--color-border);
-}
-
-.slotCopy {
-  display: grid;
-  gap: 2px;
-
-  & strong {
-    font-size: var(--font-xsm);
-    font-weight: 600;
-    color: var(--color-foreground);
-  }
-
-  & span {
-    font-size: 12px;
-    color: var(--color-foreground-subtle);
-  }
-}
-
 .form {
   display: grid;
   gap: 12px;
