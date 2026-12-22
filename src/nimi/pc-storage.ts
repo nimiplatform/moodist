@@ -236,6 +236,13 @@ function mixSignature(
   return `${label.trim().toLowerCase()}|${entries.join(',')}`;
 }
 
+function staleScopeResult() {
+  return {
+    ok: false as const,
+    error: new Error('Nimi PC connection changed.'),
+  };
+}
+
 export class NimiSoundscapeStorageController {
   private readonly listeners = new Set<SnapshotListener>();
   private readonly resolvedGuestOfferViewKeys = new Set<string>();
@@ -335,11 +342,8 @@ export class NimiSoundscapeStorageController {
         }>
       ).detail;
 
-      if (detail?.scope && !detail.scope.signal.aborted) {
-        void this.handleScopeConnected(
-          detail.scope,
-          detail.viewKey ?? detail.scope.viewKey,
-        );
+      if (detail?.scope) {
+        void this.handleScopeConnected(detail.scope, detail.viewKey);
       } else {
         const shouldClearAccount =
           detail?.reason === 'signed-out' ||
@@ -349,7 +353,7 @@ export class NimiSoundscapeStorageController {
         if (shouldClearAccount) {
           this.handleAccountCleared();
         } else {
-          // Transient disconnect (retained: true) emits scope: null while webView is retained:
+          // Transient disconnect (retained: true) emits scope: null while the view is retained:
           // cancel in-flight AI work only and preserve loaded soundscapes/mixes.
           this.handleTransientDisconnect();
         }
@@ -374,45 +378,66 @@ export class NimiSoundscapeStorageController {
       }
     };
 
-    const onStateChange = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ readonly snapshot: NimiAppSessionSnapshot }>
-      ).detail;
-      const snapshot = detail?.snapshot ?? shell.snapshot ?? null;
+    const syncSnapshot = () => {
+      const snapshot = shell.snapshot;
+      if (!snapshot) return;
+      if (snapshot.revoked || snapshot.identity.status === 'signed-out') {
+        if (this.state.viewKey !== null || snapshot.revoked)
+          this.handleAccountCleared();
+        return;
+      }
       const label = resolveAccountLabel(snapshot);
       if (label !== this.state.accountLabel) {
         this.setState({ accountLabel: label });
       }
-      if (snapshot?.identity?.status === 'signed-out') {
-        this.handleAccountCleared();
+      const view = snapshot.view;
+      if (view?.scope && view.scope !== this.activeScope) {
+        void this.handleScopeConnected(view.scope, view.viewKey);
       }
     };
 
+    shell.addEventListener('nimi:ready', syncSnapshot);
     shell.addEventListener('nimi:scope-change', onScopeChange);
     shell.addEventListener('nimi:revoked', onRevoked);
     shell.addEventListener('nimi:disconnected', onDisconnected);
-    shell.addEventListener('nimi:state-change', onStateChange);
+    shell.addEventListener('nimi:state-change', syncSnapshot);
 
     this.cleanupShellListeners = () => {
       shell.removeEventListener('nimi:scope-change', onScopeChange);
       shell.removeEventListener('nimi:revoked', onRevoked);
       shell.removeEventListener('nimi:disconnected', onDisconnected);
-      shell.removeEventListener('nimi:state-change', onStateChange);
+      shell.removeEventListener('nimi:state-change', syncSnapshot);
+      shell.removeEventListener('nimi:ready', syncSnapshot);
     };
 
-    // Passive hydration ONLY if the shell already holds an active scope.
-    this.setState({
-      accountLabel: resolveAccountLabel(shell.snapshot ?? null),
-    });
-    if (shell.scope && !shell.scope.signal.aborted) {
-      void this.handleScopeConnected(shell.scope, shell.scope.viewKey);
-    }
+    syncSnapshot();
   }
 
-  async handleScopeConnected(
+  private admittedViewKey(scope: NimiAppScope): string | null {
+    const snapshot = (this.shell ?? getActiveNimiShell())?.snapshot;
+    if (
+      scope.signal.aborted ||
+      snapshot?.revoked ||
+      snapshot?.view?.scope !== scope
+    )
+      return null;
+    return snapshot.view.viewKey;
+  }
+
+  private isCurrent(scope: NimiAppScope): boolean {
+    return (
+      this.activeScope === scope &&
+      this.admittedViewKey(scope) === this.state.viewKey
+    );
+  }
+
+  private beginStorageAction(
     scope: NimiAppScope,
-    viewKey: string,
-  ): Promise<void> {
+    status: 'loading' | 'saving',
+    eventKey?: string | null,
+  ) {
+    const viewKey = this.admittedViewKey(scope);
+    if (!viewKey || (eventKey && eventKey !== viewKey)) return null;
     const isAccountSwitch =
       this.state.viewKey !== null && this.state.viewKey !== viewKey;
     if (isAccountSwitch) {
@@ -425,17 +450,26 @@ export class NimiSoundscapeStorageController {
       connected: true,
       viewKey,
       accountLabel: resolveAccountLabel(this.shell?.snapshot ?? null),
-      status: 'loading',
+      status,
       soundscapes: isAccountSwitch ? [] : this.state.soundscapes,
+      lastConfirmedAt: isAccountSwitch ? null : this.state.lastConfirmedAt,
       lastError: null,
       pendingGuestImport: null,
     });
 
+    return viewKey;
+  }
+
+  private async handleScopeConnected(
+    scope: NimiAppScope,
+    eventKey: string | null,
+  ) {
+    if (!this.beginStorageAction(scope, 'loading', eventKey)) return;
     try {
       const { soundscapes, updatedAt } = await readSoundscapesFromStorage(
         scope.client.storage,
       );
-      if (this.activeScope !== scope || scope.signal.aborted) return;
+      if (!this.isCurrent(scope)) return;
 
       this.setState({
         connected: true,
@@ -446,7 +480,7 @@ export class NimiSoundscapeStorageController {
         pendingGuestImport: null,
       });
     } catch (error) {
-      if (this.activeScope !== scope || scope.signal.aborted) return;
+      if (!this.isCurrent(scope)) return;
       this.setState({
         status: 'error',
         lastError: error instanceof Error ? error.message : String(error),
@@ -509,18 +543,14 @@ export class NimiSoundscapeStorageController {
       };
     }
 
-    this.activeScope = guard.scope;
-    this.setState({
-      connected: true,
-      viewKey: guard.scope.viewKey,
-      status: 'loading',
-      lastError: null,
-    });
+    const scope = guard.scope;
+    if (!this.beginStorageAction(scope, 'loading')) return staleScopeResult();
 
     try {
       const { soundscapes, updatedAt } = await readSoundscapesFromStorage(
-        guard.scope.client.storage,
+        scope.client.storage,
       );
+      if (!this.isCurrent(scope)) return staleScopeResult();
       this.setState({
         status: 'ready',
         soundscapes,
@@ -529,6 +559,7 @@ export class NimiSoundscapeStorageController {
       });
       return { ok: true, data: soundscapes };
     } catch (error) {
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const err = error instanceof Error ? error : new Error(String(error));
       this.setState({ status: 'error', lastError: err.message });
       return { ok: false, error: err };
@@ -570,21 +601,15 @@ export class NimiSoundscapeStorageController {
     }
 
     const scope = guard.scope;
-    this.activeScope = scope;
+    if (!this.beginStorageAction(scope, 'saving')) return staleScopeResult();
     const cleanLabel = input.label.trim().slice(0, 72) || 'Untitled mix';
     const now = new Date().toISOString();
-
-    this.setState({
-      connected: true,
-      viewKey: scope.viewKey,
-      status: 'saving',
-      lastError: null,
-    });
 
     try {
       const { soundscapes: existingList } = await readSoundscapesFromStorage(
         scope.client.storage,
       );
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const existing = input.existingId
         ? existingList.find(item => item.id === input.existingId)
         : undefined;
@@ -606,6 +631,7 @@ export class NimiSoundscapeStorageController {
         ...existingList.filter(item => item.id !== saved.id),
       ];
       await writeSoundscapesToStorage(scope.client.storage, nextList, now);
+      if (!this.isCurrent(scope)) return staleScopeResult();
 
       this.setState({
         status: 'ready',
@@ -616,6 +642,7 @@ export class NimiSoundscapeStorageController {
 
       return { ok: true, data: { saved, soundscapes: nextList } };
     } catch (error) {
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const err = error instanceof Error ? error : new Error(String(error));
       this.setState({ status: 'error', lastError: err.message });
       return { ok: false, error: err };
@@ -641,14 +668,17 @@ export class NimiSoundscapeStorageController {
 
     const scope = guard.scope;
     const now = new Date().toISOString();
-    this.setState({ status: 'saving', lastError: null });
+    const viewKey = this.beginStorageAction(scope, 'saving');
+    if (!viewKey) return staleScopeResult();
 
     try {
       const { soundscapes: existingList } = await readSoundscapesFromStorage(
         scope.client.storage,
       );
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const nextList = existingList.filter(item => item.id !== id);
       await writeSoundscapesToStorage(scope.client.storage, nextList, now);
+      if (!this.isCurrent(scope)) return staleScopeResult();
 
       this.setState({
         status: 'ready',
@@ -658,6 +688,7 @@ export class NimiSoundscapeStorageController {
       });
       return { ok: true, data: nextList };
     } catch (error) {
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const err = error instanceof Error ? error : new Error(String(error));
       this.setState({ status: 'error', lastError: err.message });
       return { ok: false, error: err };
@@ -699,12 +730,14 @@ export class NimiSoundscapeStorageController {
 
     const scope = guard.scope;
     const now = new Date().toISOString();
-    this.setState({ status: 'saving', lastError: null });
+    const viewKey = this.beginStorageAction(scope, 'saving');
+    if (!viewKey) return staleScopeResult();
 
     try {
       const { soundscapes: existingList } = await readSoundscapesFromStorage(
         scope.client.storage,
       );
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const existingSignatures = new Set(
         existingList.map(item => mixSignature(item.label, item.sounds)),
       );
@@ -729,7 +762,8 @@ export class NimiSoundscapeStorageController {
       if (imported.length > 0) {
         await writeSoundscapesToStorage(scope.client.storage, nextList, now);
       }
-      this.resolvedGuestOfferViewKeys.add(scope.viewKey);
+      if (!this.isCurrent(scope)) return staleScopeResult();
+      this.resolvedGuestOfferViewKeys.add(viewKey);
       this.setState({
         status: 'ready',
         soundscapes: nextList,
@@ -743,6 +777,7 @@ export class NimiSoundscapeStorageController {
         data: { importedCount: imported.length, soundscapes: nextList },
       };
     } catch (error) {
+      if (!this.isCurrent(scope)) return staleScopeResult();
       const err = error instanceof Error ? error : new Error(String(error));
       this.setState({ status: 'error', lastError: err.message });
       return { ok: false, error: err };

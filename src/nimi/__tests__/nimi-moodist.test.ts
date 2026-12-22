@@ -26,27 +26,40 @@ import { buildAmbientSfxSpec, runAmbientSfxGeneration } from '@/nimi/sfx';
 import { useCustomSfxStore } from '@/nimi/sfx-player';
 
 function createMockShell(initialScope: NimiAppScope | null = null) {
+  let scope = initialScope;
+  let viewKey = scope?.viewKey ?? null;
   const target = new EventTarget();
-  const shell = Object.assign(target, {
-    scope: initialScope,
-    snapshot: initialScope
-      ? {
-          identity: {
-            status: 'signed-in',
-            user: { displayName: 'Ada', handle: 'ada' },
-          },
-        }
-      : {
-          identity: {
-            status: 'signed-out',
-            user: null,
-          },
-        },
-  }) as unknown as NimiShellElement & {
+  return Object.defineProperties(target, {
+    scope: {
+      get: () => scope,
+      set: (next: NimiAppScope | null) => {
+        scope = next;
+        if (next) viewKey = next.viewKey;
+      },
+    },
+    snapshot: {
+      get: () => ({
+        identity: viewKey
+          ? {
+              status: 'signed-in',
+              viewKey: 'identity-1',
+              user: { displayName: 'Ada', handle: 'ada' },
+            }
+          : { status: 'signed-out' },
+        revoked: false,
+        view: viewKey ? { viewKey, scope } : null,
+      }),
+    },
+    publish: {
+      value: (next: NimiAppScope | null, key: string) => {
+        scope = next;
+        viewKey = key;
+      },
+    },
+  }) as NimiShellElement & {
     scope: NimiAppScope | null;
-    snapshot: unknown;
+    publish: (next: NimiAppScope | null, key: string) => void;
   };
-  return shell;
 }
 
 function createMockScope(
@@ -604,7 +617,75 @@ describe('Nimi PC Saved Soundscapes, guest isolation, and revocation cleanup', (
     expect(usePresetStore.getState().presets).toHaveLength(1);
   });
 
-  it('handles app-shell 0.27 nimi:scope-change retained/reason semantics cleanly', async () => {
+  it('keeps custom layers across PC refresh, save and reconnection to the same view', async () => {
+    const first = createMockScope({ viewKey: 'connection-1' });
+    const second = createMockScope({ viewKey: 'connection-2' });
+    const other = createMockScope({ viewKey: 'connection-3' });
+    const shell = createMockShell();
+    shell.publish(first.scope, 'web-1');
+    setNimiShellOverride(shell);
+    setNimiRuntimeOverride(async () => ({ ok: true, scope: first.scope }));
+    nimiSoundscapeStorage.start();
+    await vi.waitFor(() =>
+      expect(nimiSoundscapeStorage.getSnapshot().status).toBe('ready'),
+    );
+    expect(nimiSoundscapeStorage.getSnapshot().viewKey).toBe('web-1');
+    useCustomSfxStore.getState().addLayer({
+      id: 'draft-sfx',
+      title: 'Rain',
+      prompt: 'Rain',
+      bytes: new Uint8Array([1]),
+      mimeType: 'audio/mpeg',
+      durationMs: 6000,
+      artifactId: 'rain',
+    });
+    expect((await nimiSoundscapeStorage.refreshOnDemand()).ok).toBe(true);
+    expect(nimiSoundscapeStorage.getSnapshot().viewKey).toBe('web-1');
+    const mix = { label: 'Rain', sounds: { 'light-rain': 0.6 } };
+    expect((await nimiSoundscapeStorage.saveSoundscape(mix)).ok).toBe(true);
+    expect(nimiSoundscapeStorage.getSnapshot().viewKey).toBe('web-1');
+
+    const change = (scope: NimiAppScope | null, viewKey: string) => {
+      shell.publish(scope, viewKey);
+      shell.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope,
+            viewKey,
+            retained: viewKey === 'web-1',
+            reason: scope ? 'connected' : 'transient-disconnect',
+          },
+        }),
+      );
+    };
+    change(null, 'web-1');
+    change(second.scope, 'web-1');
+    await vi.waitFor(() =>
+      expect(nimiSoundscapeStorage.getSnapshot().status).toBe('ready'),
+    );
+    expect(useCustomSfxStore.getState().layers).toHaveLength(1);
+    expect((await nimiSoundscapeStorage.saveSoundscape(mix)).ok).toBe(false);
+    expect(first.writeJson).toHaveBeenCalledTimes(1);
+
+    setNimiRuntimeOverride(async () => ({ ok: true, scope: second.scope }));
+    let release!: () => void;
+    second.readJson.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = () => resolve({ value: undefined });
+        }),
+    );
+    const delayed = nimiSoundscapeStorage.saveSoundscape(mix);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    change(other.scope, 'web-2');
+    release();
+    expect((await delayed).ok).toBe(false);
+    expect(second.writeJson).not.toHaveBeenCalled();
+    expect(nimiSoundscapeStorage.getSnapshot().viewKey).toBe('web-2');
+    expect(useCustomSfxStore.getState().layers).toHaveLength(0);
+  });
+
+  it('handles app-shell 0.28 nimi:scope-change retained/reason semantics cleanly', async () => {
     useSoundStore.getState().override({ 'light-rain': 0.55, cafe: 0.3 }, true);
     useSoundStore.getState().play();
     usePresetStore.setState({
