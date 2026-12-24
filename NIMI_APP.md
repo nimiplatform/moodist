@@ -34,4 +34,4 @@ AI routing and credentials are managed in Nimi Center on your Nimi PC. Moodist n
 
 - Adapted Nimi fork: https://github.com/nimiplatform/moodist
 - Upstream Moodist project (MIT): https://github.com/remvze/moodist
-- Issue tracker and support: https://github.com/nimiplatform/moodist/issues
+- Issue tracker and support: [Nimi Issues](https://github.com/nimiplatform/nimi/issues)

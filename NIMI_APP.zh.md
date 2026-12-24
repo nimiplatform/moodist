@@ -34,4 +34,4 @@ Moodist 是一款面向 Nimi Desktop 与 Hosted Web 的专注与冥想白噪音�
 
 - Nimi 适配仓库：https://github.com/nimiplatform/moodist
 - 上游 Moodist 项目（MIT）：https://github.com/remvze/moodist
-- 问题反馈与支持：https://github.com/nimiplatform/moodist/issues
+- 问题反馈与支持：[Nimi Issues](https://github.com/nimiplatform/nimi/issues)
